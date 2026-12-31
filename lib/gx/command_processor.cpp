@@ -1652,6 +1652,10 @@ static void maybe_fire_capture(GXPrimitive prim, GXVtxFmt fmt, u16 vtxCount, con
   cap.alphaRef1  = static_cast<uint8_t>(g_gxState.alphaCompare.ref1);
   cap.alphaOp    = static_cast<uint8_t>(g_gxState.alphaCompare.op);
   cap.depthWrite = (g_gxState.depthCompare && g_gxState.depthUpdate) ? 1 : 0;
+  cap.blendMode    = static_cast<uint8_t>(g_gxState.blendMode);
+  cap.blendFacSrc  = static_cast<uint8_t>(g_gxState.blendFacSrc);
+  cap.blendFacDst  = static_cast<uint8_t>(g_gxState.blendFacDst);
+  cap.depthCompare = g_gxState.depthCompare ? 1 : 0;
 
   g_captureCallback(&cap, g_captureUserdata);
 }

@@ -72,6 +72,18 @@ typedef struct AuroraGxCaptureDraw {
   // Sky domes, clouds, and most screen effects render without depth writes and
   // should not act as occluders in RT passes.
   uint8_t depthWrite;
+
+  // Blend state at draw time.  Separates solid no-z-write backdrop geometry
+  // (blend off — e.g. distant mountain rings) from translucent sky/cloud/effect
+  // layers, which depthWrite alone cannot distinguish.
+  uint8_t blendMode;    // GXBlendMode: GX_BM_NONE=0, GX_BM_BLEND=1, GX_BM_LOGIC=2, GX_BM_SUBTRACT=3
+  uint8_t blendFacSrc;  // GXBlendFactor (valid when blendMode == GX_BM_BLEND)
+  uint8_t blendFacDst;  // GXBlendFactor (valid when blendMode == GX_BM_BLEND)
+
+  // True when depth COMPARE is enabled (independent of depth write).  Backdrop
+  // layers (sky dome) typically disable the depth test entirely, while solid
+  // no-z-write geometry may still test against the depth buffer.
+  uint8_t depthCompare;
 } AuroraGxCaptureDraw;
 
 typedef void (*AuroraGeometryCaptureCallback)(const AuroraGxCaptureDraw* draw, void* userdata);
