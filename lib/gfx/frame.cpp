@@ -68,6 +68,7 @@ struct RuntimeEncoderTaskType {
   EncoderTaskCallback callback = nullptr;
   void* userdata = nullptr;
   EncoderTaskCompletionCallback afterSubmit = nullptr;
+  EncoderTaskNativeCallback native = nullptr;
   uint32_t generation = 1;
 };
 
@@ -266,12 +267,16 @@ std::optional<RegisteredEncoderTaskType> find_runtime_encoder_task_type(EncoderT
       .callback = slot->callback,
       .userdata = slot->userdata,
       .afterSubmit = slot->afterSubmit,
+      .native = slot->native,
   };
 }
 
 } // namespace detail
 
 wgpu::Device device() noexcept { return g_device; }
+
+void set_unlit(bool unlit) noexcept { gx::set_unlit(unlit); }
+bool unlit() noexcept { return gx::unlit(); }
 
 wgpu::Queue queue() noexcept { return g_queue; }
 
@@ -363,6 +368,7 @@ EncoderTaskId register_encoder_task_type(const EncoderTaskDescriptor& desc) {
   slot.callback = desc.callback;
   slot.userdata = desc.userdata;
   slot.afterSubmit = desc.afterSubmit;
+  slot.native = desc.native;
   return make_draw_type_id(idx, slot.generation);
 }
 
@@ -377,6 +383,7 @@ void unregister_encoder_task_type(EncoderTaskId type) noexcept {
   slot.callback = nullptr;
   slot.userdata = nullptr;
   slot.afterSubmit = nullptr;
+  slot.native = nullptr;
   ++slot.generation;
   g_freeEncoderTaskTypeSlots.push_back(idx);
 }
@@ -686,7 +693,12 @@ void end_frame(EndFrameCallback callback) {
     auto encoder = std::move(packet.encoder);
     const auto stats = packet.stats;
     auto afterSubmitCallbacks = std::move(packet.afterSubmitCallbacks);
+    auto segments = std::move(packet.segments);
     packet = {};
+    for (auto& segment : segments) {
+      g_queue.Submit(1, &segment.commandBuffer);
+      segment.native();
+    }
     g_resources.stats.drawCallCount = stats.drawCallCount;
     g_resources.stats.mergedDrawCallCount = stats.mergedDrawCallCount;
     g_resources.stats.lastVertSize = stats.lastVertSize;

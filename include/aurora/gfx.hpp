@@ -117,12 +117,31 @@ using EncoderTaskCallback = void (*)(const EncoderTaskContext& ctx, const wgpu::
 using EncoderTaskCompletionCallback = void (*)(const EncoderTaskCompletionContext& ctx, const void* payload,
                                                size_t payloadSize, void* userdata);
 
+/// Invoked on the render worker at the end of the frame, after everything encoded up to and
+/// including the task's callback has been submitted and before anything encoded after it is.
+/// This is the place to execute native command lists on the device queue in frame order.
+using EncoderTaskNativeCallback = void (*)(const EncoderTaskCompletionContext& ctx, const void* payload,
+                                           size_t payloadSize, void* userdata);
+
 struct EncoderTaskDescriptor {
   const char* label = nullptr;
   EncoderTaskCallback callback = nullptr;
   void* userdata = nullptr;
   EncoderTaskCompletionCallback afterSubmit = nullptr;
+  /// If set, the frame's command stream is split after this task and the callback runs in the gap.
+  EncoderTaskNativeCallback native = nullptr;
 };
+
+/// Borrowed native handles. Null unless running on the D3D12 backend.
+struct NativeDevice {
+  void* d3d12Device = nullptr;
+  void* d3d12Queue = nullptr;
+};
+NativeDevice native_device() noexcept;
+
+/// While set, GX draws output surface color only: hardware lights and fog are neutralized.
+void set_unlit(bool unlit) noexcept;
+bool unlit() noexcept;
 
 EncoderTaskId register_encoder_task_type(const EncoderTaskDescriptor& desc);
 void unregister_encoder_task_type(EncoderTaskId type) noexcept;

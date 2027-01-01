@@ -945,6 +945,14 @@ bool initialize(AuroraBackend auroraBackend, bool allowCpu) {
         }
         requiredFeatures.push_back(feature);
       }
+#if defined(_WIN32) && defined(WEBGPU_DAWN)
+      // Lets native D3D12 work share textures with the frame (see EncoderTaskDescriptor::native).
+      if (g_backendType == wgpu::BackendType::D3D12 &&
+          (feature == wgpu::FeatureName::SharedTextureMemoryD3D12Resource ||
+           feature == wgpu::FeatureName::SharedFenceDXGISharedHandle)) {
+        requiredFeatures.push_back(feature);
+      }
+#endif
 #ifdef TRACY_ENABLE
       if (feature == wgpu::FeatureName::TimestampQuery) {
         requiredFeatures.push_back(feature);

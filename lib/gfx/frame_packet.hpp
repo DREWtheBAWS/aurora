@@ -184,6 +184,12 @@ struct FrameOp {
 
 using RenderPassList = std::deque<RenderPass>;
 
+/// Part of a frame that is submitted on its own so native work can run after it.
+struct FrameSegment {
+  wgpu::CommandBuffer commandBuffer;
+  AfterSubmitCallback native;
+};
+
 struct FramePacket {
   RenderPassList renderPasses;
   std::deque<TextureCopy> textureCopies;
@@ -199,6 +205,7 @@ struct FramePacket {
   ByteBuffer storage;
   ByteBuffer textureUpload;
   wgpu::CommandEncoder encoder;
+  std::vector<FrameSegment> segments;
   std::vector<AfterSubmitCallback> afterSubmitCallbacks;
   uint64_t frameId = 0;
   uint32_t frameIndex = 0;

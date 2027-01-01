@@ -103,6 +103,20 @@ void execute_encoder_task(wgpu::CommandEncoder& cmd, FramePacket& frame, const E
       callback(completionContext, payload.data(), payloadSize, userdata);
     });
   }
+  if (taskType->native != nullptr) {
+    // Submission has to wait for the end of the frame: the staging buffer stays mapped until then.
+    auto& segment = frame.segments.emplace_back();
+    segment.commandBuffer = cmd.Finish();
+    segment.native = [task, callback = taskType->native, userdata = taskType->userdata] {
+      const EncoderTaskCompletionContext completionContext{
+          .device = g_device,
+          .queue = g_queue,
+      };
+      callback(completionContext, task.payload.data(), task.payloadSize, userdata);
+    };
+    constexpr wgpu::CommandEncoderDescriptor EncoderDescriptor{.label = "Redraw encoder (continued)"};
+    cmd = g_device.CreateCommandEncoder(&EncoderDescriptor);
+  }
 }
 
 void render_pass(const wgpu::RenderPassEncoder& pass, FramePacket& frame, RenderPass& passInfo) {

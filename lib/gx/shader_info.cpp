@@ -1,7 +1,10 @@
 #include "shader_info.hpp"
 
 #include "../gfx/recording.hpp"
+#include "fifo.hpp"
 
+#include <algorithm>
+#include <array>
 #include <cmath>
 
 #include <tracy/Tracy.hpp>
@@ -369,6 +372,50 @@ ShaderInfo build_shader_info(const ShaderConfig& config) noexcept {
   return info;
 }
 
+static bool s_unlit = false;
+
+// Total scale the TEV stages apply to the lit vertex color. Games keep light values low and multiply
+// the result back up, so "fully lit" without overflowing is one over this.
+static f32 lit_color_gain() noexcept {
+  std::array<f32, GX_MAX_TEVREG> gain{}; // 0: register does not depend on the vertex color
+  for (u32 i = 0; i < g_gxState.numTevStages; ++i) {
+    const auto& stage = g_gxState.tevStages[i];
+    const auto input = [&](GXTevColorArg arg) -> f32 {
+      switch (arg) {
+      case GX_CC_RASC:
+        return stage.channelId == GX_COLOR0 || stage.channelId == GX_COLOR0A0 ? 1.f : 0.f;
+      case GX_CC_CPREV:
+        return gain[GX_TEVPREV];
+      case GX_CC_C0:
+        return gain[GX_TEVREG0];
+      case GX_CC_C1:
+        return gain[GX_TEVREG1];
+      case GX_CC_C2:
+        return gain[GX_TEVREG2];
+      default:
+        return 0.f;
+      }
+    };
+    const auto& pass = stage.colorPass;
+    f32 value = std::max({input(pass.a), input(pass.b), input(pass.c), input(pass.d)});
+    switch (stage.colorOp.scale) {
+    case GX_CS_SCALE_2:
+      value *= 2.f;
+      break;
+    case GX_CS_SCALE_4:
+      value *= 4.f;
+      break;
+    case GX_CS_DIVIDE_2:
+      value *= 0.5f;
+      break;
+    default:
+      break;
+    }
+    gain[stage.colorOp.outReg] = value;
+  }
+  return std::max(gain[GX_TEVPREV], 1.f);
+}
+
 static void fill_uniform(ByteBuffer& buf, const ShaderInfo& info) noexcept {
   buf.reserve_extra(info.uniformSize);
 
@@ -420,7 +467,8 @@ static void fill_uniform(ByteBuffer& buf, const ShaderInfo& info) noexcept {
     buf.append(g_gxState.lights);
     // Light state for all channels
     for (int i = 0; i < 4; ++i) {
-      buf.append<u32>(g_gxState.colorChannelState[i].lightMask.to_ulong());
+      const bool dropLights = s_unlit && i < GX_ALPHA0;
+      buf.append<u32>(dropLights ? 0u : g_gxState.colorChannelState[i].lightMask.to_ulong());
     }
   }
   for (int i = 0; i < info.sampledColorChannels.size(); ++i) {
@@ -430,7 +478,13 @@ static void fill_uniform(ByteBuffer& buf, const ShaderInfo& info) noexcept {
     const auto& ccc = g_gxState.colorChannelConfig[i];
     const auto& ccs = g_gxState.colorChannelState[i];
     if (ccc.lightingEnabled && ccc.ambSrc == GX_SRC_REG) {
-      buf.append(ccs.ambColor);
+      if (s_unlit) {
+        // The second channel carries additive light, so its neutral value is black.
+        const f32 level = i == 0 ? 1.f / lit_color_gain() : 0.f;
+        buf.append(Vec4{level, level, level, ccs.ambColor[3]});
+      } else {
+        buf.append(ccs.ambColor);
+      }
     }
     if (ccc.matSrc == GX_SRC_REG) {
       buf.append(ccs.matColor);
@@ -466,6 +520,11 @@ static void fill_uniform(ByteBuffer& buf, const ShaderInfo& info) noexcept {
         .rangeCenter = ((static_cast<float>(state.rangeCenter) - g_gxState.logicalViewport.left) / logicalWidth) * 2.f -
                        1.f + (g_gxState.renderViewport.left / renderWidth) * 2.f,
     };
+    if (s_unlit) {
+      // fogF = a / (b - z) - c: zero for every depth.
+      fog.a = 0.f;
+      fog.c = 0.f;
+    }
     for (u32 i = 0; i < state.rangeK.size(); ++i) {
       const u32 source = (i & ~1u) | (1u - (i & 1u));
       fog.rangeK[i / 4][i % 4] = static_cast<float>(state.rangeK[source]) / 64.f;
@@ -489,6 +548,16 @@ static void fill_uniform(ByteBuffer& buf, const ShaderInfo& info) noexcept {
       continue;
     }
     buf.append(texture_size_bias(get_texture(static_cast<GXTexMapID>(i))));
+  }
+}
+
+bool unlit() noexcept { return s_unlit; }
+
+void set_unlit(bool unlit) noexcept {
+  fifo::drain();
+  if (s_unlit != unlit) {
+    s_unlit = unlit;
+    g_gxState.dirty |= DirtyUniform;
   }
 }
 
