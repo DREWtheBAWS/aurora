@@ -306,14 +306,19 @@ void write_texture(TextureRef& ref, ArrayRef<uint8_t> data) noexcept {
 wgpu::SamplerDescriptor TextureBind::get_descriptor() const noexcept {
   auto [minFilter, mipFilter] = wgpu_filter_mode(texObj.min_filter());
   auto [magFilter, _] = wgpu_filter_mode(texObj.mag_filter());
-  const bool mipsEnabled = mipFilter != wgpu::MipmapFilterMode::Undefined;
+  bool mipsEnabled = mipFilter != wgpu::MipmapFilterMode::Undefined;
   float minLod = texObj.min_lod();
   float maxLod = texObj.max_lod();
   u16 maxAnisotropy = wgpu_aniso(texObj.max_aniso());
   if (ref && ref->isReplacement) {
     minLod = 0.f;
     maxLod = 1000.f;
-    if (!mipsEnabled) {
+    if (ref->mipCount > 1 && minFilter == wgpu::FilterMode::Linear && !ref->hasArbitraryMips) {
+      // Larger than the original, so it needs its mipmaps and some anisotropy even where the original had none.
+      mipsEnabled = true;
+      mipFilter = wgpu::MipmapFilterMode::Linear;
+      maxAnisotropy = std::max<u16>(maxAnisotropy, 8);
+    } else if (!mipsEnabled) {
       mipFilter = wgpu::MipmapFilterMode::Nearest;
     }
   } else if (mipFilter == wgpu::MipmapFilterMode::Undefined) {
